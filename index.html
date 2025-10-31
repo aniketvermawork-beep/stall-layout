@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>State-Themed Food Stall 3D Concept</title>
+    <!-- Load Three.js and necessary extensions --><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/FontLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/geometries/TextGeometry.js"></script>
+    <script src="https://cdnjs.cloudflare.com/npm/tween.js@18.6.4/dist/tween.umd.js"></script>
+    <style>
+        /* Adopted full-screen, blueprint-style body */
+        body { margin: 0; overflow: hidden; font-family: 'Inter', sans-serif; background-color: #F5E5E1; } /* Updated to #F5E5E1 */
+        canvas { display: block; }
+        #info {
+            position: absolute;
+            top: 10px;
+            right: 10px; /* MOVED TO TOP RIGHT */
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 10px;
+            border-radius: 8px;
+            font-size: 14px;
+            max-width: 350px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+            z-index: 10;
+        }
+        #info h3 { margin-top: 0; color: #FFC78C; } /* Warm light accent */
+        #info p { margin-bottom: 5px; }
+        #info p:last-child { margin-bottom: 0; }
+        #info kbd {
+            background-color: #333;
+            border-radius: 3px;
+            padding: 2px 4px;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+    <!-- Information Box --><div id="info">
+        <h3>State-Themed Modular Stall</h3>
+        <p>Use your mouse to **rotate** and **zoom**.</p>
+        <p>The back door is always open.</p>
+        <p>Dimensions are in meters.</p>
+        <hr style="border-color: #555; margin: 10px 0;">
+        <p><strong>Stall Footprint:</strong> 3.0m (W) × 3.0m (D)</p>
+        <p><strong>Frame Height:</strong> 3.0m (to roof base)</p>
+        <p><strong>Min Aisle Width:</strong> 0.90m (Internal)</p>
+        <p><strong>Modular Wall Divisions:</strong> 3 equal parts on sides/back.</p>
+    </div>
+
+    <script type="module">
+        // --- Global Variables (Matching white theme) ---
+        import * as THREE from 'https://cdn.skypack.dev/three@0.136.0';
+        import { OrbitControls } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/controls/OrbitControls.js';
+        import { FontLoader } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/loaders/FontLoader.js';
+        import { TextGeometry } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/geometries/TextGeometry.js';
+        import TWEEN from 'https://cdn.skypack.dev/@tweenjs/tween.js';
+
+        let scene, camera, renderer, controls, stallGroup, font;
+        let wallTextureRearLeft, wallTextureRearRight; // Only rear wall textures are loaded
+
+        const STALL_WIDTH = 3.0;
+        const STALL_DEPTH = 3.0; // Z-axis: 0 (front) to 3.0 (rear)
+        const FRAME_HEIGHT = 3.0;
+        const FLOOR_HEIGHT = 0.1; // 4 inches
+        const SIGNAGE_HEIGHT = 0.3; // 1 foot
+        const POST_RADIUS = 0.05;
+        const DOOR_WIDTH = 1.0; // UPDATED to 1.0 m
+        const DOOR_HEIGHT = 2.0; // DEFINED HERE
+
+        // --- NEW MODULE SCOPE COUNTER DIMENSIONS (FIX for SyntaxError) ---
+        const COUNTER_HEIGHT = 0.95;
+        const COUNTER_DEPTH = 0.75;
+        
+        // --- NEW DIMENSION FONT SIZES ---
+        const EXTERNAL_DIM_SIZE = 0.20; // Increased size for floor dimensions
+        const INTERNAL_DIM_SIZE = 0.12; // Increased size for wall/internal dimensions
+
+        // --- PARTITION PROPERTIES ---
+        const PARTITION_COLOR = 0x444444; // Dark gray/matte black
+        const PARTITION_THICKNESS = 0.015; // Thin post
+        const PARTITION_HEIGHT = FRAME_HEIGHT;
+        const PARTITION_MAT = new THREE.MeshStandardMaterial({ color: PARTITION_COLOR, metalness: 0.1, roughness: 0.8 });
+
+
+        const PRIMARY_COLOR = 0xFFFFFF; // White for structure/counters
+        const OCTONORM_PANEL = 0xFFFFFF; // Changed from 0xE0E0E0 to pure WHITE
+        const WARM_LIGHT = 0xFFC78C; // Warm LED color
+        const MATTE_BLACK = 0x424242;
+
+        window.onload = function() {
+            init();
+            animate();
+        };
+
+        /**
+         * Initializes the scene and loads necessary assets (font, textures).
+         */
+        function init() {
+            // Scene setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xf5e5e1); // Updated to F5E5E1
+            
+            // Camera setup
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(6, 5, 6); // ADJUSTED: Increased distance for wider initial view
+            camera.lookAt(0, FRAME_HEIGHT / 2 + FLOOR_HEIGHT, STALL_DEPTH / 2);
+
+            // Renderer setup
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.body.appendChild(renderer.domElement);
+
+            // OrbitControls for interactive camera movement
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.screenSpacePanning = false;
+            controls.maxPolarAngle = Math.PI / 2 - 0.1;
+            controls.minDistance = 2;
+            controls.maxDistance = 30; // Increased max distance
+            
+            stallGroup = new THREE.Group();
+            scene.add(stallGroup);
+
+            // Add Lighting
+            addLighting();
+
+            // Load font and textures
+            const fontLoader = new FontLoader();
+            fontLoader.load('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/fonts/helvetiker_regular.typeface.json', function(loadedFont) {
+                font = loadedFont;
+                const textureLoader = new THREE.TextureLoader();
+                textureLoader.crossOrigin = 'anonymous';
+
+                // Array of textures to load (Only rear walls remain textured)
+                const texturesToLoad = [
+                    'https://aniketvermawork-beep.github.io/logo/chef.png', // Rear Left wall
+                    'https://aniketvermawork-beep.github.io/logo/street_food_rear.png' // Rear Right wall
+                ];
+
+                let loadedCount = 0;
+                const totalTextures = texturesToLoad.length; // Now 2
+
+                function onTextureLoad() {
+                    loadedCount++;
+                    if (loadedCount === totalTextures) {
+                        createStall();
+                    }
+                }
+
+                // Load textures
+                wallTextureRearLeft = textureLoader.load(texturesToLoad[0], onTextureLoad, undefined, () => onTextureLoad());
+                wallTextureRearRight = textureLoader.load(texturesToLoad[1], onTextureLoad, undefined, () => onTextureLoad());
+            });
+
+            // Handle resizing
+            window.addEventListener('resize', onWindowResize, false);
+
+            // --- Helper Grid and Axes ---
+            // Updated grid color to shades of grey (0x888888 and 0xaaaaaa)
+            const gridHelper = new THREE.GridHelper(15, 15, 0x888888, 0xaaaaaa); 
+            gridHelper.position.y = FLOOR_HEIGHT + 0.005;
+            scene.add(gridHelper);
+            const axesHelper = new THREE.AxesHelper(5);
+            axesHelper.position.y = FLOOR_HEIGHT;
+            scene.add(axesHelper);
+        }
+
+        /**
+         * Helper function to create 3D text.
+         */
+        function createText(text, size, height, color, position, rotation) {
+            if (!font) return new THREE.Group(); // Return empty group if font isn't ready
+
+            const textGeometry = new TextGeometry(text, {
+                font: font,
+                size: size,
+                height: height,
+            });
+            textGeometry.center();
+            const textMaterial = new THREE.MeshBasicMaterial({ color: color });
+            const textMesh = new THREE.Mesh(textGeometry, textMaterial);
+            textMesh.position.set(position.x, position.y, position.z);
+            textMesh.rotation.set(rotation.x, rotation.y, rotation.z);
+            textMesh.castShadow = true;
+            return textMesh;
+        }
+        
+        // Helper for drawing vertical dimension lines on walls
+        const createVerticalDimension = (text, dimH, x, yCenter, z, rotationY, color = 0x0000ff) => {
+            const textHeight = 0.005; // Smaller height for 3D text in lines
+            const startY = FLOOR_HEIGHT;
+            const endY = startY + dimH;
+            const dimLineWidth = 0.005;
+            const offset = 0.5; // Length of the horizontal anchors
+
+            // Dimension line points (Vertical line with anchors)
+            const points = [
+                // Vertical line (slightly offset in X for visibility)
+                new THREE.Vector3(x + 0.01, startY, z),
+                new THREE.Vector3(x + 0.01, endY, z),
+                // Bottom anchor (Horizontal line along Y)
+                new THREE.Vector3(x - offset + 0.01, startY, z),
+                new THREE.Vector3(x + offset + 0.01, startY, z),
+                // Top anchor
+                new THREE.Vector3(x - offset + 0.01, endY, z),
+                new THREE.Vector3(x + offset + 0.01, endY, z),
+            ];
+            const line = new THREE.LineSegments(
+                new THREE.BufferGeometry().setFromPoints(points),
+                new THREE.LineBasicMaterial({ color: color, linewidth: dimLineWidth })
+            );
+            stallGroup.add(line);
+
+            // Text (placed at the center height, rotated to face outwards)
+            const textMesh = createText(text, INTERNAL_DIM_SIZE, textHeight, color, // Use INTERNAL_DIM_SIZE
+                new THREE.Vector3(x + 0.01, yCenter, z),
+                new THREE.Vector3(0, rotationY, 0) // Rotated to face outwards
+            );
+            stallGroup.add(textMesh);
+        };
+        
+        // Helper for drawing horizontal dimension lines on walls (Z-depth)
+        const createHorizontalDepthDimension = (text, dimD, x, y, zCenter, rotationY, color = 0x0000ff) => {
+            const textHeight = 0.005;
+            const dimLineWidth = 0.005;
+            const offset = 0.5; // Vertical anchors
+
+            const startZ = zCenter - dimD / 2;
+            const endZ = zCenter + dimD / 2;
+            
+            // Dimension line points (Horizontal line along Z)
+            const points = [
+                // Horizontal line (slightly offset in X for visibility)
+                new THREE.Vector3(x, y + 0.01, startZ),
+                new THREE.Vector3(x, y + 0.01, endZ),
+                // Start anchor (Vertical line along X)
+                new THREE.Vector3(x, y - offset + 0.01, startZ),
+                new THREE.Vector3(x, y + offset + 0.01, startZ),
+                // End anchor
+                new THREE.Vector3(x, y - offset + 0.01, endZ),
+                new THREE.Vector3(x, y + offset + 0.01, endZ),
+            ];
+            const line = new THREE.LineSegments(
+                new THREE.BufferGeometry().setFromPoints(points),
+                new THREE.LineBasicMaterial({ color: color, linewidth: dimLineWidth })
+            );
+            stallGroup.add(line);
+
+            // Text (placed at the center depth, rotated to face outwards)
+            const textMesh = createText(text, INTERNAL_DIM_SIZE, textHeight, color, // Use INTERNAL_DIM_SIZE
+                new THREE.Vector3(x, y + 0.01, zCenter),
+                new THREE.Vector3(0, rotationY, 0) // Rotated to face outwards
+            );
+            stallGroup.add(textMesh);
+        };
+
+        // Helper for drawing horizontal dimension lines on walls (X-width) - NEW HELPER
+        // Z is the explicit position where the line/text should be rendered (not the surface Z)
+        const createHorizontalWidthDimension = (text, dimW, xCenter, y, z, color = 0x0000ff) => {
+            const textHeight = 0.005;
+            const dimLineWidth = 0.005;
+            const offset = 0.2; // Anchor length
+
+            const startX = xCenter - dimW / 2;
+            const endX = xCenter + dimW / 2;
+            
+            // Dimension line points (Horizontal line along X)
+            const points = [
+                // Horizontal line (using explicit Z)
+                new THREE.Vector3(startX, y, z),
+                new THREE.Vector3(endX, y, z),
+                // Start anchor (Vertical line along Y)
+                new THREE.Vector3(startX, y - offset, z),
+                new THREE.Vector3(startX, y + offset, z),
+                // End anchor
+                new THREE.Vector3(endX, y - offset, z),
+                new THREE.Vector3(endX, y + offset, z),
+            ];
+            const line = new THREE.LineSegments(
+                new THREE.BufferGeometry().setFromPoints(points),
+                new THREE.LineBasicMaterial({ color: color, linewidth: dimLineWidth })
+            );
+            stallGroup.add(line);
+
+            // Text (placed at the center, facing forward)
+            const textMesh = createText(text, INTERNAL_DIM_SIZE, textHeight, color,
+                new THREE.Vector3(xCenter, y + 0.01, z), // Text Y slightly above the line Y
+                new THREE.Vector3(0, 0, 0)
+            );
+            stallGroup.add(textMesh);
+        };
+
+
+        /**
+         * Adds lighting elements (ambient and directional).
+         */
+        function addLighting() {
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+            scene.add(ambientLight);
+
+            // Directional Light for shadow casting
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.7);
+            directionalLight.position.set(5, 10, 5);
+            directionalLight.castShadow = true;
+            directionalLight.shadow.mapSize.width = 2048;
+            directionalLight.shadow.mapSize.height = 2048;
+            directionalLight.shadow.camera.near = 0.5;
+            directionalLight.shadow.camera.far = 50;
+            directionalLight.shadow.camera.left = -10;
+            directionalLight.shadow.camera.right = 10;
+            directionalLight.shadow.camera.top = 10;
+            directionalLight.shadow.camera.bottom = -10;
+            scene.add(directionalLight);
+
+            // Overhead Warm LED Ambient Lighting (Spotlight from the roof)
+            const overheadLight = new THREE.SpotLight(WARM_LIGHT, 1.0, 10, Math.PI * 0.4, 0.5, 2);
+            overheadLight.position.set(0, FRAME_HEIGHT + 1.5, STALL_DEPTH / 2);
+            overheadLight.target.position.set(0, 0, STALL_DEPTH / 2);
+            scene.add(overheadLight);
+            scene.add(overheadLight.target);
+        }
+
+        /**
+         * Creates the entire stall structure, counters, and equipment.
+         */
+        function createStall() {
+            // --- Local Constants (moved here to prevent ReferenceError) ---
+            const panelThickness = 0.02;
+            const panelHeight = FRAME_HEIGHT;
+            const backWallZ = STALL_DEPTH - POST_RADIUS;
+            
+            const fasciaHeight = 0.5; // Moved up
+            const bottomPanelHeight = 0.2; // Moved up
+            
+            // Door opening calculation (from left post to door end)
+            const doorStartX = -STALL_WIDTH / 2 + POST_RADIUS; // -1.45
+            const doorEndX = doorStartX + DOOR_WIDTH;          // -0.45
+
+            // --- 1. Flooring (4-inch Elevated Wooden Platform - now white) ---
+            const floorGeo = new THREE.BoxGeometry(STALL_WIDTH, FLOOR_HEIGHT, STALL_DEPTH);
+            const floorMat = new THREE.MeshStandardMaterial({ color: PRIMARY_COLOR, metalness: 0.1, roughness: 0.7 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            // Positions the floor so Z=0 is the front edge
+            floor.position.set(0, FLOOR_HEIGHT / 2, STALL_DEPTH / 2);
+            floor.receiveShadow = true;
+            stallGroup.add(floor);
+
+            // --- 2. Pagoda Frame (Corner Posts - now white) ---
+            const postRadius = POST_RADIUS;
+            const frameMat = new THREE.MeshStandardMaterial({ color: PRIMARY_COLOR, metalness: 0.1, roughness: 0.5 });
+            const partitionY = PARTITION_HEIGHT / 2 + FLOOR_HEIGHT;
+            const partitionGeo = new THREE.BoxGeometry(PARTITION_THICKNESS, PARTITION_HEIGHT, PARTITION_THICKNESS);
+
+            // Corner Posts (4)
+            [
+                { x: STALL_WIDTH / 2 - postRadius, z: postRadius },
+                { x: -STALL_WIDTH / 2 + postRadius, z: postRadius },
+                { x: STALL_WIDTH / 2 - postRadius, z: STALL_DEPTH - postRadius },
+                { x: -STALL_WIDTH / 2 + postRadius, z: STALL_DEPTH - postRadius },
+            ].forEach(pos => {
+                const postGeo = new THREE.CylinderGeometry(postRadius, postRadius, FRAME_HEIGHT, 12);
+                const post = new THREE.Mesh(postGeo, frameMat);
+                post.position.set(pos.x, FRAME_HEIGHT / 2 + FLOOR_HEIGHT, pos.z);
+                post.castShadow = true;
+                stallGroup.add(post);
+            });
+
+            // --- 3. Roof (Flat roof, positioned directly on top of the posts) ---
+            const flatRoofHeight = 0.1;
+            const flatRoofBase = STALL_WIDTH + 0.1; // Slightly overhangs
+            const flatRoofGeo = new THREE.BoxGeometry(flatRoofBase, flatRoofHeight, flatRoofBase);
+            const flatRoofMat = new THREE.MeshStandardMaterial({ color: 0x616161, metalness: 0.2, roughness: 0.8 }); // Neutral grey for waterproof roof
+            const flatRoof = new THREE.Mesh(flatRoofGeo, flatRoofMat);
+            flatRoof.position.y = FRAME_HEIGHT + FLOOR_HEIGHT + flatRoofHeight / 2;
+            flatRoof.position.z = STALL_DEPTH / 2; // Center it on Z
+            flatRoof.castShadow = true;
+            stallGroup.add(flatRoof);
+
+            // --- 4. Walls and Partitioning (Octonorm Panels) ---
+
+            const wallColorMaterial = new THREE.MeshStandardMaterial({ color: OCTONORM_PANEL }); // Fallback/default Octonorm material is now WHITE
+
+            // Function to create a wall panel
+            const createWallPanel = (texture, sizeX, sizeY, sizeZ, posX, posY, posZ, rotY) => {
+                let mat = wallColorMaterial;
+                if (texture && texture.image) {
+                    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+                    texture.repeat.set(1, 1);
+                    mat = new THREE.MeshStandardMaterial({ map: texture });
+                }
+
+                const wallGeo = new THREE.BoxGeometry(sizeX, sizeY, sizeZ);
+                const wall = new THREE.Mesh(wallGeo, mat);
+                wall.position.set(posX, posY, posZ);
+                if (rotY) wall.rotation.y = rotY;
+                wall.castShadow = true;
+                wall.receiveShadow = true;
+                return wall;
+            };
+
+            // --- Back Wall: Door moved to the far left ---
+            
+            // Back Wall Panel (Right Side, fills the remaining space)
+            const rearPanelWidth = STALL_WIDTH / 2 - POST_RADIUS - doorEndX; // 1.45 - (-0.45) = 1.9
+            const rearPanelCenter = (doorEndX + (STALL_WIDTH / 2 - POST_RADIUS)) / 2; // (-0.45 + 1.45) / 2 = 0.5
+
+            // Left Side Wall (Plain Octonorm)
+            stallGroup.add(createWallPanel(
+                null, panelThickness, panelHeight, STALL_DEPTH - postRadius * 2,
+                -STALL_WIDTH / 2 + postRadius, panelHeight / 2 + FLOOR_HEIGHT, STALL_DEPTH / 2, 0
+            ));
+
+            // Right Side Wall (Plain Octonorm)
+            stallGroup.add(createWallPanel(
+                null, panelThickness, panelHeight, STALL_DEPTH - postRadius * 2,
+                STALL_WIDTH / 2 - postRadius, panelHeight / 2 + FLOOR_HEIGHT, STALL_DEPTH / 2, 0
+            ));
+            
+            // Back Wall Panel (Texture Rear Right - now covers most of the back)
+            stallGroup.add(createWallPanel(
+                wallTextureRearRight, rearPanelWidth, panelHeight, panelThickness,
+                rearPanelCenter, panelHeight / 2 + FLOOR_HEIGHT, backWallZ, 0
+            ));
+            
+            // Back Wall Panel (Tiny panel to the left of the door - ensures no gap at corner)
+            const tinyPanelWidth = 0.01;
+            stallGroup.add(createWallPanel(
+                wallTextureRearLeft, tinyPanelWidth, panelHeight, panelThickness,
+                doorStartX - tinyPanelWidth/2, panelHeight / 2 + FLOOR_HEIGHT, backWallZ, 0
+            ));
+
+
+            // --- Back Door Placeholder (Curtain/Opening moved to left) ---
+            
+            const backDoorPlaceholder = new THREE.Mesh(
+                new THREE.BoxGeometry(DOOR_WIDTH, DOOR_HEIGHT, panelThickness),
+                new THREE.MeshBasicMaterial({ color: 0x555555, transparent: true, opacity: 0.1, side: THREE.DoubleSide })
+            );
+            const doorCenterZ = backWallZ - panelThickness / 2;
+            const doorCenterX = (doorStartX + doorEndX) / 2; // -0.95
+            
+            backDoorPlaceholder.position.set(doorCenterX, DOOR_HEIGHT / 2 + FLOOR_HEIGHT, doorCenterZ);
+            backDoorPlaceholder.name = "backDoorPlaceholder";
+            stallGroup.add(backDoorPlaceholder);
+            
+            // --- MODULAR WALL DIVISIONS (3 EQUAL PARTS, 1M X 3M) ---
+            
+            // Left Wall Dividers (3.0m deep wall)
+            const leftWallX = -STALL_WIDTH / 2 + POST_RADIUS;
+            [1.0, 2.0].forEach(zPos => {
+                const divider = new THREE.Mesh(partitionGeo, PARTITION_MAT);
+                divider.position.set(leftWallX, partitionY, zPos);
+                divider.castShadow = true;
+                stallGroup.add(divider);
+            });
+            
+            // Right Wall Dividers (3.0m deep wall)
+            const rightWallX = STALL_WIDTH / 2 - POST_RADIUS;
+            [1.0, 2.0].forEach(zPos => {
+                const divider = new THREE.Mesh(partitionGeo, PARTITION_MAT);
+                divider.position.set(rightWallX, partitionY, zPos);
+                divider.castShadow = true;
+                stallGroup.add(divider);
+            });
+            
+            // Back Wall Dividers (on 1.9m wide panel, dividing it into three equal sections)
+            const backPanelStartX = doorEndX; // -0.45
+            const sectionWidth = rearPanelWidth / 3; // 1.9 / 3 = 0.633
+            const backWallZPos = STALL_DEPTH - POST_RADIUS;
+            
+            [1, 2].forEach(index => {
+                const dividerX = backPanelStartX + index * sectionWidth;
+                const divider = new THREE.Mesh(partitionGeo, PARTITION_MAT);
+                divider.rotation.y = Math.PI / 2; // Rotate 90 degrees so the thin dimension is along Z
+                divider.position.set(dividerX, partitionY, backWallZPos);
+                divider.castShadow = true;
+                stallGroup.add(divider);
+            });
+            
+            // --- FRONT FASCIA DIVIDERS (3 EQUAL PARTS, 1M X 3M) ---
+            const frontFasciaZ = postRadius;
+            const frontDividerY_Fascia = FRAME_HEIGHT + FLOOR_HEIGHT - fasciaHeight / 2; // fasciaHeight is now defined
+            const frontDividerY_Base = FLOOR_HEIGHT + bottomPanelHeight / 2; // bottomPanelHeight is now defined
+            const frontSectionWidth = STALL_WIDTH / 3; // 1.0 m
+            const fillerPanelHeight = COUNTER_HEIGHT - bottomPanelHeight; // 0.95 - 0.2 = 0.75m
+            const frontDividerY_Filler = FLOOR_HEIGHT + bottomPanelHeight + fillerPanelHeight / 2; // 0.1 + 0.2 + 0.375 = 0.675m
+
+
+            [-frontSectionWidth / 2, frontSectionWidth / 2].forEach(xPos => {
+                // Fascia Divider
+                const fasciaDivider = new THREE.Mesh(partitionGeo, PARTITION_MAT);
+                fasciaDivider.position.set(xPos, frontDividerY_Fascia, frontFasciaZ);
+                fasciaDivider.castShadow = true;
+                stallGroup.add(fasciaDivider);
+
+                // Base Panel Divider
+                const baseDivider = new THREE.Mesh(partitionGeo, PARTITION_MAT);
+                baseDivider.position.set(xPos, frontDividerY_Base, frontFasciaZ);
+                baseDivider.castShadow = true;
+                stallGroup.add(baseDivider);
+                
+                // NEW Filler Panel Divider
+                const fillerDivider = new THREE.Mesh(partitionGeo, PARTITION_MAT);
+                fillerDivider.position.set(xPos, frontDividerY_Filler, frontFasciaZ);
+                fillerDivider.castShadow = true;
+                stallGroup.add(fillerDivider);
+            });
+
+
+            // --- 5. Front Fascia (Decorative Indian Doorway Design - now white) ---
+            
+            const fasciaGeo = new THREE.BoxGeometry(STALL_WIDTH, fasciaHeight, panelThickness);
+            const fasciaMat = new THREE.MeshStandardMaterial({ color: PRIMARY_COLOR, metalness: 0.3, roughness: 0.5 });
+            const fascia = new THREE.Mesh(fasciaGeo, fasciaMat);
+            fascia.position.set(0, FRAME_HEIGHT + FLOOR_HEIGHT - fasciaHeight / 2, postRadius);
+            fascia.castShadow = true;
+            stallGroup.add(fascia);
+
+            // Bottom Front Panel (with LED strip lighting - now white)
+            const bottomPanelGeo = new THREE.BoxGeometry(STALL_WIDTH, bottomPanelHeight, panelThickness);
+            const bottomPanel = new THREE.Mesh(bottomPanelGeo, fasciaMat);
+            bottomPanel.position.set(0, bottomPanelHeight / 2 + FLOOR_HEIGHT, postRadius);
+            bottomPanel.castShadow = true;
+            stallGroup.add(bottomPanel);
+            
+            // --- NEW Front Filler Panel (Covers floor to counter height) ---
+            const fillerPanelGeo = new THREE.BoxGeometry(STALL_WIDTH, fillerPanelHeight, panelThickness);
+            const fillerPanel = new THREE.Mesh(fillerPanelGeo, wallColorMaterial); // Use OCTONORM_PANEL color (White)
+            fillerPanel.position.set(0, frontDividerY_Filler, postRadius);
+            fillerPanel.castShadow = true;
+            stallGroup.add(fillerPanel);
+
+
+            // Concealed LED Strip (Simulated glow)
+            const ledLight = new THREE.PointLight(WARM_LIGHT, 0.5, 1.5);
+            ledLight.position.set(0, FLOOR_HEIGHT + 0.05, 0.05); // Just inside the bottom panel
+            stallGroup.add(ledLight);
+
+            // --- 6. Furniture Layout (Counters and Equipment - now white) ---
+            const whiteCounterMaterial = new THREE.MeshStandardMaterial({ color: PRIMARY_COLOR, roughness: 0.3, metalness: 0.8 });
+            
+            // *** FIX: Reduced Front Counter width to 2.9m to fit inside the 3.0m frame posts ***
+            const newFrontCounterWidth = STALL_WIDTH - 2 * POST_RADIUS; // 2.9 m
+
+            // Serving Counter Table (Front)
+            const frontCounter = new THREE.Mesh(new THREE.BoxGeometry(newFrontCounterWidth, COUNTER_HEIGHT, COUNTER_DEPTH), whiteCounterMaterial);
+            frontCounter.position.set(0, COUNTER_HEIGHT / 2 + FLOOR_HEIGHT, COUNTER_DEPTH / 2 + postRadius);
+            frontCounter.castShadow = true;
+            frontCounter.receiveShadow = true;
+            stallGroup.add(frontCounter);
+
+            // Back Counter/Shelf (Right Side - Production work)
+            const sideCounterLength = 2.25; 
+            const rightCounter = new THREE.Mesh(new THREE.BoxGeometry(COUNTER_DEPTH, COUNTER_HEIGHT, sideCounterLength), whiteCounterMaterial);
+            
+            // Right Counter X position (aligned flush with interior wall)
+            const rightCounterXPos = (STALL_WIDTH / 2 - POST_RADIUS) - COUNTER_DEPTH / 2; // 1.45 - 0.375 = 1.075
+            
+            rightCounter.position.set(rightCounterXPos, COUNTER_HEIGHT / 2 + FLOOR_HEIGHT, COUNTER_DEPTH + sideCounterLength / 2 + postRadius);
+            rightCounter.castShadow = true;
+            rightCounter.receiveShadow = true;
+            stallGroup.add(rightCounter);
+
+            // --- Equipment (Chafing Dishes and Stove) ---
+            const dishMaterial = new THREE.MeshStandardMaterial({ color: 0xc0c0c0, metalness: 0.8, roughness: 0.2 });
+            const dishesY = COUNTER_HEIGHT + FLOOR_HEIGHT + 0.15 / 2;
+            const dishesZ = COUNTER_DEPTH / 2 + postRadius;
+
+            // Chafing Dish 1 (Front Counter)
+            const chafingDish1 = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.15, 0.4), dishMaterial);
+            chafingDish1.position.set(-0.8, dishesY, dishesZ);
+            chafingDish1.castShadow = true;
+            stallGroup.add(chafingDish1);
+
+            // --- Washing / Utility Area ---
+            const washingAreaStartX = 0;
+            const washingBlockWidth = 1.0;
+            const washingBlockDepth = 0.7;
+            const washingBlockHeight = 0.9;
+            const washingBlockFrontZ = STALL_DEPTH + 2.0; // 2.0m behind stall rear
+            const washBlock = new THREE.Mesh(new THREE.BoxGeometry(washingBlockWidth, washingBlockHeight, washingBlockDepth), new THREE.MeshStandardMaterial({ color: 0x90a4ae, roughness: 0.5 }));
+            washBlock.position.set(washingAreaStartX, washingBlockHeight / 2 + FLOOR_HEIGHT, washingBlockFrontZ + washingBlockDepth / 2);
+            washBlock.castShadow = true;
+            washBlock.receiveShadow = true;
+            stallGroup.add(washBlock);
+
+            const basinMaterial = new THREE.MeshStandardMaterial({ color: 0xbbdefb, roughness: 0.3, metalness: 0.1 });
+            const basinDepth = 0.25;
+            const handWashBasin = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.15, basinDepth), basinMaterial);
+            handWashBasin.position.set(washingAreaStartX - 0.25, washingBlockHeight + FLOOR_HEIGHT - 0.075, washingBlockFrontZ + washingBlockDepth / 2 - 0.05);
+            handWashBasin.castShadow = true;
+            stallGroup.add(handWashBasin);
+
+            // --- 7. Branding and Signage (Backlit 3D LED Letters) ---
+            const signageW = 2.5;
+            const signageD = 0.1;
+            const signageY = FRAME_HEIGHT + FLOOR_HEIGHT + SIGNAGE_HEIGHT / 2 + 0.1;
+
+            // Placeholder Signage Mesh
+            const signageGeo = new THREE.BoxGeometry(signageW, SIGNAGE_HEIGHT, signageD);
+            const signageMat = new THREE.MeshStandardMaterial({ color: MATTE_BLACK, emissive: WARM_LIGHT, emissiveIntensity: 0.5 });
+            const signage = new THREE.Mesh(signageGeo, signageMat);
+            signage.position.set(0, signageY, postRadius * 2);
+            signage.castShadow = true;
+            stallGroup.add(signage);
+
+            // --- 8. Dimension Parameters ---
+            const textHeight = 0.01;
+            const textY = FLOOR_HEIGHT + 0.02;
+            const dimLineColor = 0x000000;
+            const dimLineWidth = 0.005;
+            const dimOffset = 0.7; // Offset for dimension lines
+            
+            // --- External Dimension Lines (Fixed Rotation for Top-Down Readability) ---
+            
+            // Stall Depth (3.0 m - Left Side)
+            const dimDepthX = -STALL_WIDTH / 2 - dimOffset;
+            const depthPoints = [
+                new THREE.Vector3(-STALL_WIDTH / 2, textY, 0), new THREE.Vector3(dimDepthX, textY, 0),
+                new THREE.Vector3(dimDepthX, textY, STALL_DEPTH), new THREE.Vector3(-STALL_WIDTH / 2, textY, STALL_DEPTH)
+            ];
+            const depthLine = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(depthPoints), new THREE.LineBasicMaterial({ color: dimLineColor, linewidth: dimLineWidth }));
+            stallGroup.add(depthLine);
+            stallGroup.add(createText("3.0 m", EXTERNAL_DIM_SIZE, textHeight, dimLineColor,
+                new THREE.Vector3(dimDepthX, textY, STALL_DEPTH / 2),
+                new THREE.Vector3(0, -Math.PI / 2, 0) // FLIPPED 180 degrees
+            ));
+
+            // Stall Depth (3.0 m - Right Side)
+            const dimDepthRightX = STALL_WIDTH / 2 + dimOffset;
+            const depthRightPoints = [
+                new THREE.Vector3(STALL_WIDTH / 2, textY, 0), new THREE.Vector3(dimDepthRightX, textY, 0),
+                new THREE.Vector3(dimDepthRightX, textY, STALL_DEPTH), new THREE.Vector3(STALL_WIDTH / 2, textY, STALL_DEPTH)
+            ];
+            const depthRightLine = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(depthRightPoints), new THREE.LineBasicMaterial({ color: dimLineColor, linewidth: dimLineWidth }));
+            stallGroup.add(depthRightLine);
+            stallGroup.add(createText("3.0 m", EXTERNAL_DIM_SIZE, textHeight, dimLineColor,
+                new THREE.Vector3(dimDepthRightX, textY, STALL_DEPTH / 2),
+                new THREE.Vector3(0, Math.PI / 2, 0) // Readable from top
+            ));
+
+            // Stall Width (3.0 m - Front Side)
+            const dimWidthFrontZ = -dimOffset / 2;
+            const widthFrontPoints = [
+                new THREE.Vector3(-STALL_WIDTH / 2, textY, 0), new THREE.Vector3(-STALL_WIDTH / 2, textY, dimWidthFrontZ),
+                new THREE.Vector3(STALL_WIDTH / 2, textY, dimWidthFrontZ), new THREE.Vector3(STALL_WIDTH / 2, textY, 0)
+            ];
+            const widthFrontLine = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(widthFrontPoints), new THREE.LineBasicMaterial({ color: dimLineColor, linewidth: dimLineWidth }));
+            stallGroup.add(widthFrontLine);
+            stallGroup.add(createText("3.0 m", EXTERNAL_DIM_SIZE, textHeight, dimLineColor,
+                new THREE.Vector3(0, textY, dimWidthFrontZ),
+                new THREE.Vector3(0, Math.PI, 0) // Rotated 180 degrees (readable from top)
+            ));
+
+            // Stall Width (3.0 m - Rear Side)
+            const dimWidthRearZ = STALL_DEPTH + dimOffset;
+            const widthRearPoints = [
+                new THREE.Vector3(-STALL_WIDTH / 2, textY, STALL_DEPTH), new THREE.Vector3(-STALL_WIDTH / 2, textY, dimWidthRearZ),
+                new THREE.Vector3(STALL_WIDTH / 2, textY, dimWidthRearZ), new THREE.Vector3(STALL_WIDTH / 2, textY, STALL_DEPTH)
+            ];
+            const widthRearLine = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(widthRearPoints), new THREE.LineBasicMaterial({ color: dimLineColor, linewidth: dimLineWidth }));
+            stallGroup.add(widthRearLine);
+            stallGroup.add(createText("3.0 m", EXTERNAL_DIM_SIZE, textHeight, dimLineColor,
+                new THREE.Vector3(0, textY, dimWidthRearZ),
+                new THREE.Vector3(0, 0, 0) // Readable from top
+            ));
+            
+            // --- Internal/Clearance Markers (Flat on Surface) ---
+
+            // Internal Aisle Width (0.9 m)
+            stallGroup.add(createText("0.9 m Internal Aisle", INTERNAL_DIM_SIZE, textHeight, 0x333333,
+                new THREE.Vector3(0, textY + 0.01, STALL_DEPTH - 0.7),
+                new THREE.Vector3(0, Math.PI, 0) // Rotated 180 degrees (readable from top)
+            ));
+
+            // Internal Aisle lines (Yellow)
+            const aisleLineMaterial = new THREE.LineBasicMaterial({ color: 0xffff00 });
+            const aislePoints = [
+                new THREE.Vector3(-0.45, textY, COUNTER_DEPTH + 0.1 + postRadius),
+                new THREE.Vector3(-0.45, textY, backWallZ - postRadius),
+                new THREE.Vector3(0.45, textY, backWallZ - postRadius),
+                new THREE.Vector3(0.45, textY, COUNTER_DEPTH + 0.1 + postRadius)
+            ];
+            const aisleGeometry = new THREE.BufferGeometry().setFromPoints(aislePoints);
+            const aisleLine = new THREE.Line(aisleGeometry, aisleLineMaterial);
+            stallGroup.add(aisleLine);
+            
+            // Washing Area Distance Line (Blue)
+            const bufferLineMaterial = new THREE.LineBasicMaterial({ color: 0x0000ff });
+            const bufferPoints = [];
+            bufferPoints.push(new THREE.Vector3(-1.5, textY, STALL_DEPTH + 2.0));
+            bufferPoints.push(new THREE.Vector3(1.5, textY, STALL_DEPTH + 2.0));
+            const bufferGeometry = new THREE.BufferGeometry().setFromPoints(bufferPoints);
+            const bufferLine = new THREE.Line(bufferGeometry, bufferLineMaterial);
+            stallGroup.add(bufferLine);
+
+            stallGroup.add(createText("2.0 m Buffer", INTERNAL_DIM_SIZE, textHeight, 0x0000ff,
+                new THREE.Vector3(0, textY, STALL_DEPTH + 1.0),
+                new THREE.Vector3(0, 0, 0) // FLIPPED 180 degrees
+            ));
+            
+            // --- Wall Dimensions ---
+            
+            // 1. Frame Height (3.0 m) - On right side wall, near the back post
+            createVerticalDimension("3.0 m Frame Height", FRAME_HEIGHT, 
+                STALL_WIDTH / 2 - POST_RADIUS, // x position
+                FRAME_HEIGHT / 2 + FLOOR_HEIGHT, // y center
+                STALL_DEPTH - POST_RADIUS - 0.5, // z position
+                Math.PI / 2 // rotation to face viewer
+            );
+            
+            // 2. Counter Height (0.95 m) - On front counter, right side
+            createVerticalDimension("0.95 m Counter", COUNTER_HEIGHT, 
+                STALL_WIDTH / 2 - 0.1, // x position
+                COUNTER_HEIGHT / 2 + FLOOR_HEIGHT, // y center
+                COUNTER_DEPTH / 2 + POST_RADIUS, // z position
+                Math.PI / 2
+            );
+
+            // 3. Door Height (2.0 m) - On back wall, left side
+            createVerticalDimension("2.0 m Door Ht", DOOR_HEIGHT, 
+                doorEndX - 0.1, // x position (just right of the opening)
+                DOOR_HEIGHT / 2 + FLOOR_HEIGHT, // y center
+                backWallZ, // z position (on the wall plane)
+                Math.PI
+            );
+
+            // 4. Door Width (1.0 m) - On back wall, below the door
+            const doorWidthPoints = [
+                new THREE.Vector3(doorStartX, textY, backWallZ + 0.3), // start anchor
+                new THREE.Vector3(doorStartX, textY, backWallZ), // anchor end
+                new THREE.Vector3(doorEndX, textY, backWallZ), // anchor end
+                new THREE.Vector3(doorEndX, textY, backWallZ + 0.3) // end anchor
+            ];
+            const doorWidthLine = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(doorWidthPoints), new THREE.LineBasicMaterial({ color: 0x0000ff, linewidth: dimLineWidth }));
+            stallGroup.add(doorWidthLine);
+            
+            stallGroup.add(createText("1.0 m Door W", INTERNAL_DIM_SIZE, textHeight, 0x0000ff,
+                new THREE.Vector3(doorCenterX, textY, backWallZ + 0.3),
+                new THREE.Vector3(0, 0, 0) // FLIPPED 180 degrees
+            ));
+            
+            // --- NEW TOP AREA DIMENSIONS (Fascia and Overall Frame) ---
+            const dimX = STALL_WIDTH / 2 + POST_RADIUS + 0.1; // Place dimensions just inside the right post
+            const fasciaY = FRAME_HEIGHT + FLOOR_HEIGHT - fasciaHeight / 2;
+            const fasciaTopY = FRAME_HEIGHT + FLOOR_HEIGHT;
+            const bottomPanelMidY = bottomPanelHeight / 2 + FLOOR_HEIGHT;
+            const bottomPanelTopY = FLOOR_HEIGHT + bottomPanelHeight;
+
+            // 5. Fascia Height (0.5 m) - Placed below the signage
+            createVerticalDimension("0.5 m Fascia", fasciaHeight,
+                dimX,
+                fasciaY,
+                POST_RADIUS + 0.7,
+                Math.PI / 2
+            );
+
+            // 6. Base Panel Height (0.2 m) - Placed at the bottom front
+            createVerticalDimension("0.2 m Base Panel", bottomPanelHeight,
+                dimX,
+                bottomPanelMidY,
+                POST_RADIUS + 1.2,
+                Math.PI / 2
+            );
+            
+            // 7. Overall Frame Height (3.0 m) - From floor to the top of the main frame
+            createVerticalDimension("3.0 m Frame Ht", FRAME_HEIGHT,
+                dimX + 0.5, // Offset further out
+                FRAME_HEIGHT / 2 + FLOOR_HEIGHT,
+                POST_RADIUS + 0.9,
+                Math.PI / 2
+            );
+            
+            // --- 9. NEW HORIZONTAL BOARD DIMENSIONS ---
+            const fasciaBoardZ = POST_RADIUS + panelThickness / 2; // Position on the fascia board surface
+            const FRONT_MODULAR_DIM_COLOR = 0xFF0000; // RED color for visibility
+
+            // 8. Front Fascia Modular Width (1.0 m Panel W) - On the left module of the fascia
+            createHorizontalWidthDimension("1.0 m Panel W", 1.0, 
+                -1.0, // x center of the left panel
+                fasciaY, // y center of the fascia
+                fasciaBoardZ, // z position (on fascia surface)
+                FRONT_MODULAR_DIM_COLOR
+            );
+
+            // 9. Front Base Modular Width (1.0 m Panel W) - On the left module of the bottom panel
+            const baseDimY = bottomPanelTopY + 0.05; // Raised Y position (0.3m + 0.05m = 0.35m)
+            const baseDimZ = POST_RADIUS * 2; // Offset Z position (0.1m)
+            
+            createHorizontalWidthDimension("1.0 m Panel W", 1.0, 
+                -1.0, // x center of the left panel
+                baseDimY, // y position (Raised)
+                baseDimZ, // z position (Offset forward)
+                FRONT_MODULAR_DIM_COLOR
+            );
+
+        }
+
+        /**
+         * The main animation loop.
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.update();
+            TWEEN.update();
+            renderer.render(scene, camera);
+        }
+
+        /**
+         * Handles window resizing.
+         */
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+    </script>
+</body>
+</html>
